@@ -1,4 +1,5 @@
 import { transposeChord, isChordToken, isChordLine, isIgnorableToken, findFirstChord, keyPrefersFlats } from './chords.js';
+import { cleanText, expandTabs, parseClipboardHtml, looksProportional, realignProportional, rawToBracket } from './align.js';
 import { createMetronome } from './metronome.js';
 
 // Firebase yüklenemezse (dosya eksik, CDN erişilemiyor vb.) uygulama yerel modda çalışmaya devam eder.
@@ -80,7 +81,8 @@ function renderRaw(text) {
     }
     return out;
   };
-  const lines = text.split('\n'), units = [];
+  const lines = text.replace(/\r\n?/g, '\n').normalize('NFC').split('\n').map(l => expandTabs(l));
+  const units = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (SECTION_RE.test(line)) { units.push(`<span class="sec">${esc(line)}</span>`); continue; }
@@ -226,7 +228,29 @@ $('colBtn').onclick = () => {
 $('editBtn').onclick = () => edit(current);
 $('newBtn').onclick = () => edit(null);
 
-// ---- Şarkı düzenleme ----
+// ---- Şarkı düzenleme & Akıllı yapıştırma / hizalama ----
+let alignState = null;
+
+function hideAlignBar() {
+  alignState = null;
+  $('alignBar').hidden = true;
+}
+
+function showAlignBar(msg, showScale = true) {
+  $('alignMsg').textContent = msg;
+  $('alignTight').hidden = !showScale;
+  $('alignWide').hidden = !showScale;
+  $('alignBar').hidden = false;
+}
+
+function applyAlignScale() {
+  if (!alignState || alignState.mode !== 'scale') return;
+  const { prefix, suffix, chunk, opts, scale } = alignState;
+  const aligned = realignProportional(chunk, { ...opts, scale });
+  $('eBody').value = prefix + aligned + suffix;
+  showAlignBar(`Akor hizası düzeltildi (%${Math.round(scale * 100)})`, true);
+}
+
 function edit(s) {
   current = s;
   $('eTitle').value = s ? s.title : '';
@@ -235,8 +259,109 @@ function edit(s) {
   $('eBody').value = s ? s.body : '';
   $('eRaw').checked = s ? !!s.raw : true;
   $('deleteBtn').hidden = !s;
+  hideAlignBar();
   show('editView');
 }
+
+$('eBody').addEventListener('input', hideAlignBar);
+
+$('eBody').addEventListener('paste', e => {
+  const cd = e.clipboardData;
+  if (!cd) return;
+  const plain = cd.getData('text/plain') || '';
+  const html = cd.getData('text/html') || '';
+  if (!plain && !html) return;
+
+  const info = parseClipboardHtml(html);
+  // Tek satırlık kısa yapıştırmalara (gömülü data-chord yoksa) müdahale etme
+  if (!plain.includes('\n') && !info.inlineBracketText) return;
+
+  e.preventDefault();
+  const ta = $('eBody');
+  const start = ta.selectionStart ?? ta.value.length;
+  const end = ta.selectionEnd ?? ta.value.length;
+  const prefix = ta.value.slice(0, start);
+  const suffix = ta.value.slice(end);
+  const fullReplace = prefix.trim() === '' && suffix.trim() === '';
+  const cleaned = cleanText(plain);
+
+  if (info.inlineBracketText) {
+    const prevRaw = $('eRaw').checked;
+    ta.value = prefix + info.inlineBracketText + suffix;
+    if (fullReplace) $('eRaw').checked = false;
+    alignState = { mode: 'undo', prevValue: prefix + cleaned + suffix, prevRaw };
+    showAlignBar('Gömülü akorlar [Am] biçiminde yapıştırıldı', false);
+    return;
+  }
+
+  const shouldRealign = info.isMonospace === false || looksProportional(cleaned);
+  if (shouldRealign) {
+    const opts = {
+      fontFamily: info.fontFamily,
+      fontSize: info.fontSize,
+      chordBold: info.chordBold,
+      chordFontSize: info.chordFontSize
+    };
+    const aligned = realignProportional(cleaned, { ...opts, scale: 1 });
+    ta.value = prefix + aligned + suffix;
+    if (fullReplace && !/\[[^\]]+\]/.test(aligned)) $('eRaw').checked = true;
+    alignState = { mode: 'scale', prefix, suffix, chunk: cleaned, opts, scale: 1 };
+    showAlignBar('Akor hizası otomatik düzeltildi', true);
+  } else {
+    ta.value = prefix + cleaned + suffix;
+    const pos = prefix.length + cleaned.length;
+    ta.setSelectionRange(pos, pos);
+    hideAlignBar();
+  }
+});
+
+$('alignBtn').onclick = () => {
+  const ta = $('eBody');
+  const val = ta.value;
+  if (!val.trim()) return;
+  if (!$('eRaw').checked && /\[[^\]]+\]/.test(val)) {
+    showAlignBar('Bu şarkı zaten [Am] biçiminde; hiza bozulmaz', false);
+    return;
+  }
+  const chunk = cleanText(val);
+  alignState = { mode: 'scale', prefix: '', suffix: '', chunk, opts: {}, scale: 1 };
+  applyAlignScale();
+};
+
+$('alignTight').onclick = () => {
+  if (!alignState || alignState.mode !== 'scale') return;
+  alignState.scale = Math.max(0.5, +(alignState.scale - 0.06).toFixed(2));
+  applyAlignScale();
+};
+
+$('alignWide').onclick = () => {
+  if (!alignState || alignState.mode !== 'scale') return;
+  alignState.scale = Math.min(1.6, +(alignState.scale + 0.06).toFixed(2));
+  applyAlignScale();
+};
+
+$('alignUndo').onclick = () => {
+  if (!alignState) return;
+  if (alignState.mode === 'scale') {
+    $('eBody').value = alignState.prefix + alignState.chunk + alignState.suffix;
+  } else if (alignState.mode === 'undo') {
+    $('eBody').value = alignState.prevValue;
+    if (typeof alignState.prevRaw === 'boolean') $('eRaw').checked = alignState.prevRaw;
+  }
+  hideAlignBar();
+};
+
+$('toBracketBtn').onclick = () => {
+  const ta = $('eBody');
+  const val = ta.value;
+  if (!val.trim()) return;
+  const converted = rawToBracket(val);
+  if (converted === val) return;
+  alignState = { mode: 'undo', prevValue: val, prevRaw: $('eRaw').checked };
+  ta.value = converted;
+  $('eRaw').checked = false;
+  showAlignBar('Akorlar [Am] biçimine çevrildi', false);
+};
 $('saveBtn').onclick = () => {
   const title = $('eTitle').value.trim() || 'Adsız';
   const bpm = parseInt($('eBpm').value, 10);
@@ -432,10 +557,8 @@ $('importFile').onchange = async e => {
           cloud.pushSetlist(sl);
         });
       } else { // düz metin (.txt): dosya adı = şarkı adı, hizalı metin olarak eklenir
-        const body = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
-          .split('\n').map(l => { // sekmeleri 8'lik duraklarla boşluğa çevir
-            let o = ''; for (const ch of l) o += ch === '\t' ? ' '.repeat(8 - o.length % 8) : ch; return o;
-          }).join('\n');
+        const cleaned = cleanText(text);
+        const body = looksProportional(cleaned) ? realignProportional(cleaned) : cleaned;
         const name = f.name.replace(/\.[^.]+$/, '');
         const [artist, title] = name.includes(' - ') ? name.split(' - ', 2) : ['', name];
         addSong({ id: uid(), title: (title || name).trim(), artist: artist.trim(), body, raw: true });

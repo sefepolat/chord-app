@@ -9,16 +9,31 @@ const ROOT = '[A-G][#b♯♭]?';
 // Kökten sonra gelebilecek parçalar: maj7, m, dim, sus4, add9, 7, b5, #9, (b9), +, °, ø ...
 const SUFFIX = '(?:maj|min|mi|dim|aug|sus|add|alt|omit|m|M|\\+|°|ø|-|\\d+|[#b♯♭]\\d+|\\([^)]*\\))*';
 const CHORD_RE = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?$`);
-// Akor satırlarında akor olmayan ama "yok sayılabilir" işaretler: | || x2 (x2) - ...
-const IGNORABLE_RE = /^(?:\|{1,2}|\(?x\d+\)?|\(?\d+x\)?|[-–—]|\.{2,}|…|\/|N\.?C\.?)$/i;
+// Akor satırlarında akor olmayan ama "yok sayılabilir" işaretler: | || x2 (x2) - -> ...
+const IGNORABLE_RE = /^(?:\|{1,2}|\(?x\d+\)?|\(?\d+x\)?|[-–—]|->|→|\.{2,}|…|\/|N\.?C\.?)$/i;
 
 const normAcc = s => s.replace('♯', '#').replace('♭', 'b');
 
+// Opsiyonel (Am) parantezini veya sondaki * işaretini ayırır; içi akor değilse null döner.
+function unwrapChord(token) {
+  const t = token.trim();
+  if (CHORD_RE.test(t)) return { pre: '', core: t, post: '' };
+  if (t.startsWith('(') && t.endsWith(')') && CHORD_RE.test(t.slice(1, -1))) {
+    return { pre: '(', core: t.slice(1, -1), post: ')' };
+  }
+  if (t.endsWith('*') && CHORD_RE.test(t.slice(0, -1))) {
+    return { pre: '', core: t.slice(0, -1), post: '*' };
+  }
+  return null;
+}
+
 // "C#m7/G#" -> { root: 1, suffix: 'm7', bass: 8 } ; akor değilse null
 export function parseChord(token) {
-  const m = CHORD_RE.exec(token.trim());
+  const u = unwrapChord(token);
+  if (!u) return null;
+  const m = CHORD_RE.exec(u.core);
   if (!m) return null;
-  return { root: noteToIdx(m[1]), suffix: m[2], bass: m[3] ? noteToIdx(m[3]) : null };
+  return { root: noteToIdx(m[1]), suffix: m[2], bass: m[3] ? noteToIdx(m[3]) : null, pre: u.pre, post: u.post };
 }
 
 function noteToIdx(note) {
@@ -29,7 +44,7 @@ function noteToIdx(note) {
   return (i + 12) % 12;
 }
 
-export const isChordToken = t => CHORD_RE.test(t.trim());
+export const isChordToken = t => unwrapChord(t) !== null;
 export const isIgnorableToken = t => IGNORABLE_RE.test(t.trim());
 
 // Satırdaki tüm kelimeler akor (ya da yok sayılabilir işaret) ve en az biri gerçek akor ise true
@@ -61,7 +76,7 @@ export function transposeChord(token, n, flats = false) {
   if (!p || n % 12 === 0) return token;
   const names = flats ? FLAT : SHARP;
   const name = i => names[((i + n) % 12 + 12) % 12];
-  return name(p.root) + p.suffix + (p.bass === null ? '' : '/' + name(p.bass));
+  return p.pre + name(p.root) + p.suffix + (p.bass === null ? '' : '/' + name(p.bass)) + p.post;
 }
 
 // Metindeki ilk akoru bulur: önce [Am] biçimine, yoksa akor satırlarına bakar.

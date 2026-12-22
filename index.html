@@ -104,7 +104,17 @@
       <input id="eTitle" placeholder="Şarkı adı">
       <input id="eArtist" placeholder="Sanatçı">
       <input id="eBpm" type="number" min="30" max="300" placeholder="BPM (isteğe bağlı)" inputmode="numeric">
-      <textarea id="eBody" wrap="off" spellcheck="false" placeholder="Akorları köşeli parantezle yaz:
+      <div class="row edit-tools">
+        <button id="alignBtn" type="button" title="Web sitelerinden kopyalanan kayık akorları hizalar">⇆ Hizayı düzelt</button>
+        <button id="toBracketBtn" type="button" title="Üstteki akorları [Am]söz biçimine çevirir">[Am] Biçimine çevir</button>
+      </div>
+      <div id="alignBar" class="align-bar" hidden>
+        <span id="alignMsg">Hiza düzeltildi</span>
+        <button id="alignTight" type="button" title="Akorları sola yaklaştır">◀ Daralt</button>
+        <button id="alignWide" type="button" title="Akorları sağa aç">Genişlet ▶</button>
+        <button id="alignUndo" type="button">Geri al</button>
+      </div>
+      <textarea id="eBody" wrap="off" spellcheck="false" placeholder="Akorları köşeli parantezle yaz veya web sitesinden yapıştır:
 [Am]Sözler burada [G]başlar..."></textarea>
       <label class="row"><input type="checkbox" id="eRaw" style="width:auto;margin:0"> Hizalı metin (akorlar sözün
         üstünde yazılı; köşeli parantez gerekmez)</label>

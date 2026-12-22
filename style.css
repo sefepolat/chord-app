@@ -51,6 +51,13 @@ li.setitem button{padding:6px 10px}
 .dot.on{background:var(--accent)}
 .dot.accent.on{background:#f38ba8}
 
+/* Düzenleyici akor hizalama araçları */
+.edit-tools{margin:0 0 8px}
+.edit-tools button{padding:7px 11px;font-size:.9rem}
+.align-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#181825;border:1px solid #45475a;border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:.9rem}
+.align-bar span{flex:1;min-width:140px;color:var(--accent)}
+.align-bar button{padding:5px 9px;font-size:.85rem}
+
 /* Sahne modu: tam ekran, büyük yazı, yüksek kontrast */
 body.stage{background:#000}
 body.stage header{display:none}
